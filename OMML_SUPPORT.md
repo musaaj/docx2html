@@ -89,6 +89,8 @@ Next work should focus on:
 2. OMML property coverage for already supported elements
 3. fixture expansion with real-world Word documents
 
+Detailed property/fidelity debt is tracked in [OMML_GAPS.md](/root/docx2html/OMML_GAPS.md).
+
 ## References
 
 - ECMA-376 Part 1, Math (`22.1`) defines the OMML vocabulary.

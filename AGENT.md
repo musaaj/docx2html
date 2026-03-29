@@ -56,6 +56,8 @@ Do not make MathLive DOM the internal representation. The internal pipeline shou
 
 Full coverage should be tracked in `OMML_SUPPORT.md`.
 
+Property-level and fidelity-level OMML debt should be tracked in `OMML_GAPS.md`.
+
 ## Parsing Rules
 
 - Convert only the main document body
