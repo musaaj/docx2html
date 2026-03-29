@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from typing import Union
 
 from .math import MathNode
+from .shapes import ShapeNode
 
 
 @dataclass(slots=True)
@@ -52,4 +53,12 @@ class Image:
     alt: str | None = None
 
 
-Inline = Union[Text, Bold, Italic, Underline, LineBreak, Tab, MathInline, MathDisplay, Image]
+@dataclass(slots=True)
+class InlineShape:
+    node: ShapeNode
+    width: int
+    height: int
+    alt: str | None = None
+
+
+Inline = Union[Text, Bold, Italic, Underline, LineBreak, Tab, MathInline, MathDisplay, Image, InlineShape]

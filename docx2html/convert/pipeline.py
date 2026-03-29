@@ -41,6 +41,7 @@ def convert_source(source: str | Path | bytes | bytearray, options: ConvertOptio
         meta={
             "has_math": "<math-span" in html or "<math-div" in html,
             "has_images": "<img " in html,
+            "has_shapes": "<svg " in html,
             "unsupported_features": sorted(warning_set),
         },
     )

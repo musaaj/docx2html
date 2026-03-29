@@ -5,8 +5,9 @@ from html import escape
 
 from ..ir.blocks import Heading, ListBlock, ListItem, Paragraph, Table, TableCell, TableRow
 from ..ir.document import Document
-from ..ir.inlines import Bold, Image, Inline, Italic, LineBreak, MathDisplay, MathInline, Tab, Text, Underline
+from ..ir.inlines import Bold, Image, Inline, InlineShape, Italic, LineBreak, MathDisplay, MathInline, Tab, Text, Underline
 from .mathlive import render_math_display, render_math_inline
+from .svg import render_inline_shape_svg
 
 
 def render_document(document: Document) -> str:
@@ -48,6 +49,8 @@ def _render_inline(inline: Inline) -> str:
     if isinstance(inline, Image):
         alt = escape(inline.alt) if inline.alt else ""
         return f'<img src="{escape(inline.src)}" alt="{alt}">'
+    if isinstance(inline, InlineShape):
+        return render_inline_shape_svg(inline.node, inline.width, inline.height, inline.alt)
     raise TypeError(f"Unsupported inline node: {type(inline)!r}")
 
 

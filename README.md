@@ -5,6 +5,7 @@
 It is designed for structured document extraction rather than Word layout fidelity. The library is especially aimed at internal pipelines that need:
 
 - clean paragraphs, headings, lists, tables, and images
+- inline Word shapes rendered as SVG
 - Office Math (`OMML`) converted into MathLive-friendly HTML
 - predictable warnings for ignored or stripped features
 
@@ -140,7 +141,7 @@ Fields:
 - `html`: generated HTML body fragment
 - `assets`: extracted image asset metadata
 - `warnings`: feature warnings emitted during conversion
-- `meta`: summary flags such as `has_math` and `has_images`
+- `meta`: summary flags such as `has_math`, `has_images`, and `has_shapes`
 
 ## Output Contract
 
@@ -179,6 +180,7 @@ html = f"""<!DOCTYPE html>
 - ordered and unordered lists
 - tables
 - images
+- inline DrawingML shapes rendered as SVG
 - Office Math (`OMML`)
 
 ### Math Output
@@ -196,6 +198,26 @@ Display OMML:
 ```
 
 Math is emitted as MathLive-compatible HTML with LaTeX stored in `data-latex`.
+
+### Shape Output
+
+Supported inline Word shapes are emitted as inline SVG.
+
+Example:
+
+```html
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 190500 95250" width="20" height="10">
+  <rect x="0" y="0" width="190500" height="95250" fill="#336699" stroke="#000000" />
+</svg>
+```
+
+Current shape scope:
+
+- inline simple shapes: rectangle, rounded rectangle, ellipse, line
+- inline grouped shapes when supported children can be rendered
+- SVG output rather than HTML/CSS recreation
+- floating or anchored drawings remain out of scope
+- shape text is not extracted into normal document flow
 
 ## OMML Coverage
 
@@ -231,6 +253,9 @@ Current warnings include:
 - `footers_ignored`
 - `hyperlinks_stripped`
 - `unsupported_omml:<tag>`
+- `floating_shape_ignored`
+- `inline_shape_unsupported:<kind>`
+- `inline_shape_text_ignored`
 
 Example:
 
@@ -257,9 +282,10 @@ Current non-goals:
 - header rendering
 - footer rendering
 - hyperlink preservation
+- floating drawings and anchored shapes
 - comments
 - tracked changes
-- floating shapes and text boxes
+- text extraction from shapes and text boxes
 - page-layout fidelity
 - legacy Equation Editor and OLE math
 

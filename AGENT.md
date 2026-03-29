@@ -17,6 +17,7 @@ Supported in v1:
 - Ordered and unordered lists
 - Tables
 - Images
+- Inline DrawingML shapes rendered as SVG
 - Office Math (`OMML`)
 
 Out of scope in v1:
@@ -26,8 +27,8 @@ Out of scope in v1:
 - Hyperlinks
 - Comments
 - Tracked changes
-- Floating shapes
-- Text boxes
+- Floating shapes and anchored drawings
+- Text boxes and shape text extraction
 - Page layout fidelity
 - Legacy Equation Editor and OLE math
 
@@ -60,6 +61,20 @@ Property-level and fidelity-level OMML debt should be tracked in `OMML_GAPS.md`.
 
 Do not overstate OMML support as “full spec complete” unless the remaining fidelity debt in `OMML_GAPS.md` is actually closed.
 
+## Shape Contract
+
+Inline, non-floating DrawingML shapes are in scope.
+
+Target output is inline SVG.
+
+Rules:
+
+- simple inline shapes render as SVG
+- grouped inline shapes render as a single SVG scene
+- floating or anchored drawings are ignored with warnings
+- shape text is not extracted into document flow in v1
+- do not attempt exact Word drawing fidelity
+
 ## Parsing Rules
 
 - Convert only the main document body
@@ -67,6 +82,7 @@ Do not overstate OMML support as “full spec complete” unless the remaining f
 - Do not preserve hyperlinks in v1
 - If hyperlinks are present, preserve visible text and emit a warning
 - If unsupported OMML is encountered, emit a warning and degrade safely
+- If floating drawings are encountered, emit a warning and ignore them
 - Update `OMML_SUPPORT.md` when math coverage changes
 - Never emit broken HTML
 
@@ -141,6 +157,7 @@ Minimum fixture coverage:
 - Display math
 - Mixed text and math
 - Images
+- Inline shapes
 - Math inside tables
 - Documents containing ignored headers and footers
 - Documents containing stripped hyperlinks
@@ -163,6 +180,9 @@ Expected warning identifiers include:
 - `footers_ignored`
 - `hyperlinks_stripped`
 - `unsupported_omml:<tag>`
+- `floating_shape_ignored`
+- `inline_shape_unsupported:<kind>`
+- `inline_shape_text_ignored`
 
 ## Implementation Priorities
 
@@ -173,10 +193,11 @@ Build in this order:
 3. Lists
 4. Tables
 5. Images
-6. OMML parser
-7. LaTeX renderer
-8. MathLive HTML renderer
-9. Fixture suite and warnings
+6. Inline shapes
+7. OMML parser
+8. LaTeX renderer
+9. MathLive HTML renderer
+10. Fixture suite and warnings
 
 ## Working Rules For Agents
 
@@ -184,6 +205,7 @@ Build in this order:
 - Prefer semantic HTML over visual HTML hacks
 - Keep the parser and renderer separate
 - Keep math handling isolated from general inline parsing
+- Keep shape parsing/rendering isolated from the image path where possible
 - Prefer spec-driven OMML parser expansion over one-off special cases
 - Do not introduce support for headers, footers, or links unless requested
 - Update `SPEC.md` if the contract changes materially

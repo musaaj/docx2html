@@ -1515,6 +1515,198 @@ def test_uses_image_callback_when_requested() -> None:
     assert result.assets[0].src == "/assets/image1.png"
 
 
+def test_converts_inline_rect_shape_to_svg() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+            xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+            xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+  <w:body>
+    <w:p>
+      <w:r>
+        <w:drawing>
+          <wp:inline>
+            <wp:extent cx="190500" cy="95250"/>
+            <wp:docPr id="1" name="Shape 1" descr="Blue box"/>
+            <a:graphic>
+              <a:graphicData>
+                <wps:wsp>
+                  <wps:spPr>
+                    <a:xfrm>
+                      <a:off x="0" y="0"/>
+                      <a:ext cx="190500" cy="95250"/>
+                    </a:xfrm>
+                    <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>
+                    <a:solidFill><a:srgbClr val="336699"/></a:solidFill>
+                    <a:ln w="12700"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln>
+                  </wps:spPr>
+                </wps:wsp>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == (
+        '<p><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 190500 95250" width="20" height="10"'
+        ' role="img" aria-label="Blue box"><rect x="0" y="0" width="190500" height="95250"'
+        ' fill="#336699" stroke="#000000" stroke-width="12700" /></svg></p>'
+    )
+    assert result.warnings == []
+    assert result.meta["has_shapes"] is True
+
+
+def test_converts_grouped_inline_shapes_to_single_svg() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+            xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+            xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup"
+            xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+  <w:body>
+    <w:p>
+      <w:r>
+        <w:drawing>
+          <wp:inline>
+            <wp:extent cx="381000" cy="190500"/>
+            <wp:docPr id="1" name="Group 1" descr="Grouped shapes"/>
+            <a:graphic>
+              <a:graphicData>
+                <wpg:wgp>
+                  <wpg:grpSpPr>
+                    <a:xfrm>
+                      <a:off x="0" y="0"/>
+                      <a:ext cx="381000" cy="190500"/>
+                    </a:xfrm>
+                  </wpg:grpSpPr>
+                  <wps:wsp>
+                    <wps:spPr>
+                      <a:xfrm>
+                        <a:off x="0" y="0"/>
+                        <a:ext cx="190500" cy="190500"/>
+                      </a:xfrm>
+                      <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>
+                      <a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>
+                    </wps:spPr>
+                  </wps:wsp>
+                  <wps:wsp>
+                    <wps:spPr>
+                      <a:xfrm>
+                        <a:off x="190500" y="0"/>
+                        <a:ext cx="190500" cy="190500"/>
+                      </a:xfrm>
+                      <a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom>
+                      <a:noFill/>
+                      <a:ln w="12700"><a:solidFill><a:srgbClr val="0000FF"/></a:solidFill></a:ln>
+                    </wps:spPr>
+                  </wps:wsp>
+                </wpg:wgp>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == (
+        '<p><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 381000 190500" width="40" height="20"'
+        ' role="img" aria-label="Grouped shapes"><g><rect x="0" y="0" width="190500" height="190500"'
+        ' fill="#FF0000" stroke="none" /><ellipse cx="285750.0" cy="95250.0" rx="95250.0" ry="95250.0"'
+        ' fill="none" stroke="#0000FF" stroke-width="12700" /></g></svg></p>'
+    )
+    assert result.warnings == []
+
+
+def test_ignores_floating_shapes_with_warning() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+            xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+            xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+  <w:body>
+    <w:p>
+      <w:r>
+        <w:drawing>
+          <wp:anchor>
+            <wp:extent cx="190500" cy="95250"/>
+            <wp:docPr id="1" name="Shape 1" descr="Floating box"/>
+            <a:graphic>
+              <a:graphicData>
+                <wps:wsp>
+                  <wps:spPr>
+                    <a:xfrm>
+                      <a:off x="0" y="0"/>
+                      <a:ext cx="190500" cy="95250"/>
+                    </a:xfrm>
+                    <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>
+                  </wps:spPr>
+                </wps:wsp>
+              </a:graphicData>
+            </a:graphic>
+          </wp:anchor>
+        </w:drawing>
+      </w:r>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == ""
+    assert result.warnings == ["floating_shape_ignored"]
+
+
+def test_warns_for_unsupported_inline_shape_presets() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+            xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+            xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+  <w:body>
+    <w:p>
+      <w:r>
+        <w:drawing>
+          <wp:inline>
+            <wp:extent cx="190500" cy="95250"/>
+            <a:graphic>
+              <a:graphicData>
+                <wps:wsp>
+                  <wps:spPr>
+                    <a:xfrm>
+                      <a:off x="0" y="0"/>
+                      <a:ext cx="190500" cy="95250"/>
+                    </a:xfrm>
+                    <a:prstGeom prst="triangle"><a:avLst/></a:prstGeom>
+                  </wps:spPr>
+                </wps:wsp>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == ""
+    assert result.warnings == ["inline_shape_unsupported:triangle"]
+
+
 def _build_docx(document_xml: str, extra_files: dict[str, bytes] | None = None) -> bytes:
     buffer = BytesIO()
     with ZipFile(buffer, "w") as archive:

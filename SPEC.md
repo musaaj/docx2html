@@ -15,6 +15,7 @@ Math is not a partial feature. The project target is full OMML coverage over tim
 - Ordered and unordered lists
 - Tables
 - Images
+- Inline DrawingML shapes rendered to SVG
 - Office Math (`OMML`)
 
 ## Out of Scope
@@ -24,7 +25,8 @@ Math is not a partial feature. The project target is full OMML coverage over tim
 - Hyperlinks
 - Comments
 - Tracked changes
-- Floating shapes and text boxes
+- Floating shapes and anchored drawings
+- Text extraction from shapes and text boxes
 - Page layout fidelity
 - Legacy Equation Editor and OLE math
 
@@ -70,6 +72,7 @@ Suggested result shape:
     "meta": {
         "has_math": True,
         "has_images": True,
+        "has_shapes": True,
         "unsupported_features": [...],
     },
 }
@@ -97,6 +100,7 @@ Heading(level=1, inlines=[...])
 ListBlock(ordered=True, items=[...])
 Table(rows=[...])
 Image(src="...", alt="...")
+InlineShape(node=..., width=..., height=..., alt="...")
 
 Text("hello")
 Bold([...])
@@ -110,6 +114,12 @@ MathDisplay(ast=...)
 Math pipeline:
 
 - `OMML -> Math AST -> LaTeX -> <math-span>/<math-div>`
+
+Shape pipeline:
+
+- `DrawingML inline shape -> Shape IR -> inline SVG`
+
+Grouped inline shapes should render as a single SVG scene.
 
 Keep the math AST separate from the general document IR.
 
@@ -133,6 +143,7 @@ docx2html/
     blocks.py
     inlines.py
     math.py
+    shapes.py
 
   parse/
     document.py
@@ -141,11 +152,13 @@ docx2html/
     tables.py
     images.py
     math_omml.py
+    shapes.py
 
   render/
     html.py
     mathlive.py
     escaping.py
+    svg.py
 
   convert/
     pipeline.py
@@ -181,6 +194,20 @@ Support one of these output strategies:
 
 Preferred default for internal use: callback writer.
 
+## Shapes
+
+Supported initial shape scope:
+
+- inline simple shapes rendered to SVG
+- inline grouped shapes rendered as a single SVG
+- conservative fill, stroke, and basic transform handling
+
+Do not attempt:
+
+- floating or anchored layout fidelity
+- arbitrary Word drawing features in v1
+- HTML/CSS reimplementation of shapes
+
 ## Warnings
 
 Return warnings instead of silently dropping meaning.
@@ -190,8 +217,10 @@ Examples:
 - `headers_ignored`
 - `footers_ignored`
 - `hyperlinks_stripped`
-- `legacy_equation_unsupported`
-- `unsupported_omml_construct`
+- `unsupported_omml:<tag>`
+- `floating_shape_ignored`
+- `inline_shape_unsupported:<kind>`
+- `inline_shape_text_ignored`
 
 ## Testing
 
@@ -208,6 +237,7 @@ Minimum fixtures:
 - Display math
 - Mixed text and math
 - Images
+- Inline shapes
 - Math inside tables
 - Document with headers and footers present
 - Document with hyperlinks present

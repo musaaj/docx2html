@@ -6,10 +6,11 @@ from lxml import etree
 
 from ..ir.blocks import Heading, ListBlock, ListItem, Paragraph, Table, TableCell, TableRow
 from ..ir.document import Document
-from ..ir.inlines import Bold, Image, Inline, Italic, LineBreak, MathDisplay, MathInline, Tab, Text, Underline
+from ..ir.inlines import Bold, Image, Inline, InlineShape, Italic, LineBreak, MathDisplay, MathInline, Tab, Text, Underline
 from ..math_settings import MathSettings
 from ..media import ImageResolver
 from ..numbering import NumberingDefinitions
+from .shapes import parse_inline_shape
 from .math_omml import parse_oMath, parse_oMathPara
 from ..warnings import HYPERLINKS_STRIPPED
 
@@ -17,8 +18,11 @@ NS = {
     "w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
     "m": "http://schemas.openxmlformats.org/officeDocument/2006/math",
     "a": "http://schemas.openxmlformats.org/drawingml/2006/main",
+    "pic": "http://schemas.openxmlformats.org/drawingml/2006/picture",
     "r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
     "wp": "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing",
+    "wpg": "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup",
+    "wps": "http://schemas.microsoft.com/office/word/2010/wordprocessingShape",
 }
 
 
@@ -149,18 +153,18 @@ def _parse_paragraph_children(
 ) -> Iterable[Inline]:
     for child in node:
         if child.tag == _qname("w", "r"):
-            yield from _parse_run(child, image_resolver)
+            yield from _parse_run(child, image_resolver, warnings)
         elif child.tag == _qname("w", "hyperlink"):
             warnings.add(HYPERLINKS_STRIPPED)
             for run in child.findall("w:r", namespaces=NS):
-                yield from _parse_run(run, image_resolver)
+                yield from _parse_run(run, image_resolver, warnings)
         elif child.tag == _qname("m", "oMath"):
             yield MathInline(node=parse_oMath(child, warnings, math_settings))
         elif child.tag == _qname("m", "oMathPara"):
             yield MathDisplay(node=parse_oMathPara(child, warnings, math_settings))
 
 
-def _parse_run(node: etree._Element, image_resolver: ImageResolver | None) -> Iterable[Inline]:
+def _parse_run(node: etree._Element, image_resolver: ImageResolver | None, warnings: set[str]) -> Iterable[Inline]:
     run_properties = node.find("w:rPr", namespaces=NS)
     is_bold = _has_on_property(run_properties, "b")
     is_italic = _has_on_property(run_properties, "i")
@@ -176,9 +180,9 @@ def _parse_run(node: etree._Element, image_resolver: ImageResolver | None) -> It
         elif child.tag == _qname("w", "tab"):
             yield Tab()
         elif child.tag == _qname("w", "drawing"):
-            image_inline = _parse_drawing(child, image_resolver)
-            if image_inline is not None:
-                yield image_inline
+            drawing_inline = _parse_drawing(child, image_resolver, warnings)
+            if drawing_inline is not None:
+                yield drawing_inline
 
 
 def _apply_run_styles(inline: Inline, *, is_bold: bool, is_italic: bool, is_underline: bool) -> Inline:
@@ -206,10 +210,30 @@ def _inline_has_visible_content(inline: Inline) -> bool:
     return True
 
 
-def _parse_drawing(node: etree._Element, image_resolver: ImageResolver | None) -> Image | None:
+def _parse_drawing(node: etree._Element, image_resolver: ImageResolver | None, warnings: set[str]) -> Image | InlineShape | None:
+    image_inline = _parse_drawing_image(node, image_resolver)
+    if image_inline is not None:
+        return image_inline
+    parsed_shape = parse_inline_shape(node, warnings)
+    if parsed_shape is None:
+        return None
+    return InlineShape(
+        node=parsed_shape.node,
+        width=parsed_shape.width,
+        height=parsed_shape.height,
+        alt=parsed_shape.alt,
+    )
+
+
+def _parse_drawing_image(node: etree._Element, image_resolver: ImageResolver | None) -> Image | None:
     if image_resolver is None:
         return None
-    blip = node.find(".//a:blip", namespaces=NS)
+    graphic_data = node.find("wp:inline/a:graphic/a:graphicData", namespaces=NS)
+    if graphic_data is None:
+        return None
+    if graphic_data.find("wps:wsp", namespaces=NS) is not None or graphic_data.find("wpg:wgp", namespaces=NS) is not None:
+        return None
+    blip = graphic_data.find(".//a:blip", namespaces=NS)
     if blip is None:
         return None
     rel_id = blip.get(_qname("r", "embed"))
