@@ -1,0 +1,956 @@
+from __future__ import annotations
+
+import base64
+from io import BytesIO
+from zipfile import ZipFile
+
+from docx2html import ConvertOptions, convert_docx
+
+
+def test_converts_paragraphs_and_inline_formatting() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p>
+      <w:r><w:t>Hello </w:t></w:r>
+      <w:r><w:rPr><w:b/></w:rPr><w:t>bold</w:t></w:r>
+      <w:r><w:t> and </w:t></w:r>
+      <w:r><w:rPr><w:i/></w:rPr><w:t>italic</w:t></w:r>
+      <w:r><w:br/></w:r>
+      <w:r><w:rPr><w:u w:val="single"/></w:rPr><w:t>underlined</w:t></w:r>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == "<p>Hello <strong>bold</strong> and <em>italic</em><br><u>underlined</u></p>"
+    assert result.warnings == []
+    assert result.meta["has_math"] is False
+
+
+def test_converts_tabs_to_visible_spacing() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p>
+      <w:r><w:t>Opening stock</w:t><w:tab/><w:tab/><w:t>200,000</w:t></w:r>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == "<p>Opening stock&emsp;&emsp;200,000</p>"
+
+
+def test_converts_heading_styles() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p>
+      <w:pPr><w:pStyle w:val="Heading2"/></w:pPr>
+      <w:r><w:t>Section Title</w:t></w:r>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == "<h2>Section Title</h2>"
+
+
+def test_strips_hyperlinks_but_keeps_visible_text() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <w:body>
+    <w:p>
+      <w:r><w:t>Go to </w:t></w:r>
+      <w:hyperlink r:id="rId1">
+        <w:r><w:t>Docs</w:t></w:r>
+      </w:hyperlink>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == "<p>Go to Docs</p>"
+    assert result.warnings == ["hyperlinks_stripped"]
+
+
+def test_reports_headers_and_footers_as_ignored() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p><w:r><w:t>Body</w:t></w:r></w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(
+        _build_docx(
+            document_xml,
+            extra_files={
+                "word/header1.xml": b"<w:hdr xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main'/>",
+                "word/footer1.xml": b"<w:ftr xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main'/>",
+            },
+        )
+    )
+
+    assert result.html == "<p>Body</p>"
+    assert result.warnings == ["footers_ignored", "headers_ignored"]
+
+
+def test_strips_empty_paragraphs_but_keeps_empty_list_items() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p/>
+    <w:p>
+      <w:r><w:t></w:t></w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:numPr>
+          <w:ilvl w:val="0"/>
+          <w:numId w:val="1"/>
+        </w:numPr>
+      </w:pPr>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(
+        _build_docx(
+            document_xml,
+            extra_files={"word/numbering.xml": _numbering_xml().encode("utf-8")},
+        )
+    )
+
+    assert result.html == "<ol><li></li></ol>"
+
+
+def test_converts_inline_omml_fraction_to_math_span() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <w:r><w:t>Result: </w:t></w:r>
+      <m:oMath>
+        <m:f>
+          <m:num><m:r><m:t>a</m:t></m:r></m:num>
+          <m:den><m:r><m:t>b</m:t></m:r></m:den>
+        </m:f>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p>Result: <math-span data-latex="\\frac{a}{b}">\\frac{a}{b}</math-span></p>'
+    assert result.meta["has_math"] is True
+
+
+def test_converts_display_omml_superscript_and_radical_to_math_div() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMathPara>
+        <m:oMath>
+          <m:sSup>
+            <m:e><m:r><m:t>x</m:t></m:r></m:e>
+            <m:sup><m:r><m:t>2</m:t></m:r></m:sup>
+          </m:sSup>
+          <m:r><m:t>+</m:t></m:r>
+          <m:rad>
+            <m:e><m:r><m:t>y</m:t></m:r></m:e>
+          </m:rad>
+        </m:oMath>
+      </m:oMathPara>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p><math-div data-latex="x^{2}+\\sqrt{y}">x^{2}+\\sqrt{y}</math-div></p>'
+    assert result.meta["has_math"] is True
+
+
+def test_converts_omml_accent_and_bar() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMath>
+        <m:acc>
+          <m:accPr><m:chr m:val="^"/></m:accPr>
+          <m:e><m:r><m:t>x</m:t></m:r></m:e>
+        </m:acc>
+        <m:r><m:t>+</m:t></m:r>
+        <m:bar>
+          <m:barPr><m:pos m:val="top"/></m:barPr>
+          <m:e><m:r><m:t>y</m:t></m:r></m:e>
+        </m:bar>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p><math-span data-latex="\\hat{x}+\\overline{y}">\\hat{x}+\\overline{y}</math-span></p>'
+
+
+def test_converts_omml_delimiters_and_group_character() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMath>
+        <m:d>
+          <m:dPr>
+            <m:begChr m:val="("/>
+            <m:endChr m:val=")"/>
+          </m:dPr>
+          <m:e>
+            <m:r><m:t>a+b</m:t></m:r>
+          </m:e>
+        </m:d>
+        <m:r><m:t>+</m:t></m:r>
+        <m:groupChr>
+          <m:groupChrPr><m:pos m:val="top"/></m:groupChrPr>
+          <m:e><m:r><m:t>z</m:t></m:r></m:e>
+        </m:groupChr>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p><math-span data-latex="\\left(a+b\\right)+\\overbrace{z}">\\left(a+b\\right)+\\overbrace{z}</math-span></p>'
+
+
+def test_converts_complex_omml_delimiter_with_separator_and_exponent() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMath>
+        <m:d>
+          <m:dPr>
+            <m:sepChr m:val="+"/>
+            <m:endChr m:val=""/>
+          </m:dPr>
+          <m:e><m:r><m:t>a</m:t></m:r></m:e>
+          <m:e>
+            <m:r><m:t>b</m:t></m:r>
+            <m:sSup>
+              <m:e><m:r><m:t>)</m:t></m:r></m:e>
+              <m:sup><m:r><m:t>2</m:t></m:r></m:sup>
+            </m:sSup>
+          </m:e>
+        </m:d>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p><math-span data-latex="\\left(a+b\\right)^{2}">\\left(a+b\\right)^{2}</math-span></p>'
+
+
+def test_converts_default_parenthesized_delimiter_without_explicit_chars() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMath>
+        <m:d>
+          <m:e><m:r><m:t>x-3)(x+3</m:t></m:r></m:e>
+        </m:d>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p><math-span data-latex="\\left(x-3)(x+3\\right)">\\left(x-3)(x+3\\right)</math-span></p>'
+
+
+def test_converts_omml_function_application() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMath>
+        <m:func>
+          <m:fName><m:r><m:t>sin</m:t></m:r></m:fName>
+          <m:e>
+            <m:d>
+              <m:dPr>
+                <m:begChr m:val="("/>
+                <m:endChr m:val=")"/>
+              </m:dPr>
+              <m:e><m:r><m:t>x</m:t></m:r></m:e>
+            </m:d>
+          </m:e>
+        </m:func>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p><math-span data-latex="\\operatorname{sin}\\left(x\\right)">\\operatorname{sin}\\left(x\\right)</math-span></p>'
+
+
+def test_splits_text_prefix_from_superscript_base() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMath>
+        <m:sSup>
+          <m:e>
+            <m:r><m:t xml:space="preserve">hint: </m:t></m:r>
+            <m:r><m:t>b</m:t></m:r>
+          </m:e>
+          <m:sup><m:r><m:t>2</m:t></m:r></m:sup>
+        </m:sSup>
+        <m:r><m:t>-4ac=0</m:t></m:r>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p><math-span data-latex="hint: b^{2}-4ac=0">hint: b^{2}-4ac=0</math-span></p>'
+
+
+def test_converts_omml_lower_and_upper_limits() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMath>
+        <m:limLow>
+          <m:e><m:r><m:t>lim</m:t></m:r></m:e>
+          <m:lim><m:r><m:t>x→0</m:t></m:r></m:lim>
+        </m:limLow>
+        <m:r><m:t>+</m:t></m:r>
+        <m:limUpp>
+          <m:e><m:r><m:t>max</m:t></m:r></m:e>
+          <m:lim><m:r><m:t>n→∞</m:t></m:r></m:lim>
+        </m:limUpp>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p><math-span data-latex="\\underset{x\\to 0}{lim}+\\overset{n\\to \\infty}{max}">\\underset{x\\to 0}{lim}+\\overset{n\\to \\infty}{max}</math-span></p>'
+
+
+def test_converts_omml_nary_with_explicit_limit_placement() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMath>
+        <m:nary>
+          <m:naryPr>
+            <m:chr m:val="∑"/>
+            <m:limLoc m:val="subSup"/>
+          </m:naryPr>
+          <m:sub><m:r><m:t>k=1</m:t></m:r></m:sub>
+          <m:sup><m:r><m:t>n</m:t></m:r></m:sup>
+          <m:e><m:r><m:t>x_k</m:t></m:r></m:e>
+        </m:nary>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p><math-span data-latex="\\sum\\nolimits_{k=1}^{n}x_k">\\sum\\nolimits_{k=1}^{n}x_k</math-span></p>'
+
+
+def test_normalizes_common_unicode_math_symbols() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMath>
+        <m:r><m:t>sin⁡θ=π×2</m:t></m:r>
+        <m:r><m:t xml:space="preserve"> and </m:t></m:r>
+        <m:r><m:t>y∝x→∞</m:t></m:r>
+        <m:r><m:t xml:space="preserve"> and </m:t></m:r>
+        <m:sSup>
+          <m:e><m:r><m:t>60</m:t></m:r></m:e>
+          <m:sup><m:r><m:t>∘</m:t></m:r></m:sup>
+        </m:sSup>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p><math-span data-latex="\\sin \\theta=\\pi \\times 2 and y\\propto x\\to \\infty and 60^{\\circ}">\\sin \\theta=\\pi \\times 2 and y\\propto x\\to \\infty and 60^{\\circ}</math-span></p>'
+
+
+def test_converts_omml_matrix() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMath>
+        <m:m>
+          <m:mr>
+            <m:e><m:r><m:t>a</m:t></m:r></m:e>
+            <m:e><m:r><m:t>b</m:t></m:r></m:e>
+          </m:mr>
+          <m:mr>
+            <m:e><m:r><m:t>c</m:t></m:r></m:e>
+            <m:e><m:r><m:t>d</m:t></m:r></m:e>
+          </m:mr>
+        </m:m>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p><math-span data-latex="\\begin{matrix}a &amp; b \\\\ c &amp; d\\end{matrix}">\\begin{matrix}a &amp; b \\\\ c &amp; d\\end{matrix}</math-span></p>'
+
+
+def test_converts_omml_equation_array() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMath>
+        <m:eqArr>
+          <m:e><m:r><m:t>x&amp;=&amp;1</m:t></m:r></m:e>
+          <m:e><m:r><m:t>y&amp;=&amp;2</m:t></m:r></m:e>
+        </m:eqArr>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p><math-span data-latex="\\begin{aligned}x&amp;=&amp;1 \\\\ y&amp;=&amp;2\\end{aligned}">\\begin{aligned}x&amp;=&amp;1 \\\\ y&amp;=&amp;2\\end{aligned}</math-span></p>'
+
+
+def test_converts_omml_box_and_border_box() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMath>
+        <m:box>
+          <m:e><m:r><m:t>x+1</m:t></m:r></m:e>
+        </m:box>
+        <m:r><m:t>+</m:t></m:r>
+        <m:borderBox>
+          <m:e><m:r><m:t>y</m:t></m:r></m:e>
+        </m:borderBox>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p><math-span data-latex="x+1+\\boxed{y}">x+1+\\boxed{y}</math-span></p>'
+
+
+def test_converts_omml_phantom() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMath>
+        <m:r><m:t>a+</m:t></m:r>
+        <m:phant>
+          <m:e><m:r><m:t>b</m:t></m:r></m:e>
+        </m:phant>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p><math-span data-latex="a+\\phantom{b}">a+\\phantom{b}</math-span></p>'
+
+
+def test_converts_omml_pre_sub_superscript() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMath>
+        <m:sPre>
+          <m:sub><m:r><m:t>i</m:t></m:r></m:sub>
+          <m:sup><m:r><m:t>j</m:t></m:r></m:sup>
+          <m:e><m:r><m:t>T</m:t></m:r></m:e>
+        </m:sPre>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p><math-span data-latex="{}_{i}^{j}T">{}_{i}^{j}T</math-span></p>'
+
+
+def test_converts_basic_table() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:tbl>
+      <w:tr>
+        <w:tc><w:p><w:r><w:t>A1</w:t></w:r></w:p></w:tc>
+        <w:tc><w:p><w:r><w:t>B1</w:t></w:r></w:p></w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc><w:p><w:r><w:t>A2</w:t></w:r></w:p></w:tc>
+        <w:tc><w:p><w:r><w:t>B2</w:t></w:r></w:p></w:tc>
+      </w:tr>
+    </w:tbl>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == "<table><tr><td><p>A1</p></td><td><p>B1</p></td></tr><tr><td><p>A2</p></td><td><p>B2</p></td></tr></table>"
+
+
+def test_converts_merged_table_with_math_cell() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:tbl>
+      <w:tr>
+        <w:tc>
+          <w:tcPr><w:vMerge w:val="restart"/></w:tcPr>
+          <w:p><w:r><w:t>Top</w:t></w:r></w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr><w:gridSpan w:val="2"/></w:tcPr>
+          <w:p>
+            <m:oMath>
+              <m:f>
+                <m:num><m:r><m:t>a</m:t></m:r></m:num>
+                <m:den><m:r><m:t>b</m:t></m:r></m:den>
+              </m:f>
+            </m:oMath>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr><w:vMerge/></w:tcPr>
+          <w:p/>
+        </w:tc>
+        <w:tc><w:p><w:r><w:t>Bottom</w:t></w:r></w:p></w:tc>
+        <w:tc><w:p><w:r><w:t>Right</w:t></w:r></w:p></w:tc>
+      </w:tr>
+    </w:tbl>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<table><tr><td rowspan="2"><p>Top</p></td><td colspan="2"><p><math-span data-latex="\\frac{a}{b}">\\frac{a}{b}</math-span></p></td></tr><tr><td><p>Bottom</p></td><td><p>Right</p></td></tr></table>'
+
+
+def test_converts_nested_lists_from_numbering_xml() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p>
+      <w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>
+      <w:r><w:t>One</w:t></w:r>
+    </w:p>
+    <w:p>
+      <w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="1"/></w:numPr></w:pPr>
+      <w:r><w:t>Nested A</w:t></w:r>
+    </w:p>
+    <w:p>
+      <w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="1"/></w:numPr></w:pPr>
+      <w:r><w:t>Nested B</w:t></w:r>
+    </w:p>
+    <w:p>
+      <w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>
+      <w:r><w:t>Two</w:t></w:r>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(
+        _build_docx(
+            document_xml,
+            extra_files={
+                "word/numbering.xml": _numbering_xml().encode("utf-8"),
+            },
+        )
+    )
+
+    assert result.html == "<ol><li>One<ul><li>Nested A</li><li>Nested B</li></ul></li><li>Two</li></ol>"
+
+
+def test_preserves_lettered_list_styles_from_numbering_xml() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p>
+      <w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="7"/></w:numPr></w:pPr>
+      <w:r><w:t>Alpha</w:t></w:r>
+    </w:p>
+    <w:p>
+      <w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="7"/></w:numPr></w:pPr>
+      <w:r><w:t>Nested alpha</w:t></w:r>
+    </w:p>
+    <w:p>
+      <w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="7"/></w:numPr></w:pPr>
+      <w:r><w:t>Nested beta</w:t></w:r>
+    </w:p>
+    <w:p>
+      <w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="7"/></w:numPr></w:pPr>
+      <w:r><w:t>Bravo</w:t></w:r>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    numbering_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:abstractNum w:abstractNumId="7">
+    <w:lvl w:ilvl="0">
+      <w:numFmt w:val="upperLetter"/>
+    </w:lvl>
+    <w:lvl w:ilvl="1">
+      <w:numFmt w:val="lowerLetter"/>
+    </w:lvl>
+  </w:abstractNum>
+  <w:num w:numId="7">
+    <w:abstractNumId w:val="7"/>
+  </w:num>
+</w:numbering>
+"""
+    result = convert_docx(
+        _build_docx(
+            document_xml,
+            extra_files={"word/numbering.xml": numbering_xml.encode("utf-8")},
+        )
+    )
+
+    assert result.html == '<ol type="A"><li>Alpha<ol type="a"><li>Nested alpha</li><li>Nested beta</li></ol></li><li>Bravo</li></ol>'
+
+
+def test_converts_list_inside_table_cell() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:tbl>
+      <w:tr>
+        <w:tc>
+          <w:p>
+            <w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>
+            <w:r><w:t>Cell item 1</w:t></w:r>
+          </w:p>
+          <w:p>
+            <w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>
+            <w:r><w:t>Cell item 2</w:t></w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+    </w:tbl>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(
+        _build_docx(
+            document_xml,
+            extra_files={
+                "word/numbering.xml": _numbering_xml().encode("utf-8"),
+            },
+        )
+    )
+
+    assert result.html == "<table><tr><td><ol><li>Cell item 1</li><li>Cell item 2</li></ol></td></tr></table>"
+
+
+def test_nests_exam_choice_lists_under_question_items() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p>
+      <w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>
+      <w:r><w:t>Question 1</w:t></w:r>
+    </w:p>
+    <w:p>
+      <w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr>
+      <w:r><w:t>Choice A</w:t></w:r>
+    </w:p>
+    <w:p>
+      <w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr>
+      <w:r><w:t>Choice B</w:t></w:r>
+    </w:p>
+    <w:p>
+      <w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>
+      <w:r><w:t>Question 2</w:t></w:r>
+    </w:p>
+    <w:p>
+      <w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="3"/></w:numPr></w:pPr>
+      <w:r><w:t>Choice C</w:t></w:r>
+    </w:p>
+    <w:p>
+      <w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="3"/></w:numPr></w:pPr>
+      <w:r><w:t>Choice D</w:t></w:r>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    numbering_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:abstractNum w:abstractNumId="1">
+    <w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/></w:lvl>
+  </w:abstractNum>
+  <w:abstractNum w:abstractNumId="2">
+    <w:lvl w:ilvl="0"><w:numFmt w:val="upperLetter"/></w:lvl>
+  </w:abstractNum>
+  <w:abstractNum w:abstractNumId="3">
+    <w:lvl w:ilvl="0"><w:numFmt w:val="upperLetter"/></w:lvl>
+  </w:abstractNum>
+  <w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num>
+  <w:num w:numId="2"><w:abstractNumId w:val="2"/></w:num>
+  <w:num w:numId="3"><w:abstractNumId w:val="3"/></w:num>
+</w:numbering>
+"""
+    result = convert_docx(
+        _build_docx(
+            document_xml,
+            extra_files={"word/numbering.xml": numbering_xml.encode("utf-8")},
+        )
+    )
+
+    assert result.html == '<ol><li>Question 1<ol type="A"><li>Choice A</li><li>Choice B</li></ol></li><li>Question 2<ol type="A"><li>Choice C</li><li>Choice D</li></ol></li></ol>'
+
+
+def test_converts_inline_image_as_data_url() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+            xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+            xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <w:body>
+    <w:p>
+      <w:r>
+        <w:drawing>
+          <wp:inline>
+            <wp:docPr id="1" name="Picture 1" descr="Inline image"/>
+            <a:graphic>
+              <a:graphicData>
+                <a:blip r:embed="rIdImage1"/>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(
+        _build_docx(
+            document_xml,
+            extra_files={
+                "word/_rels/document.xml.rels": _image_document_rels_xml().encode("utf-8"),
+                "word/media/image1.png": _png_bytes(),
+            },
+        )
+    )
+
+    expected_src = f'data:image/png;base64,{base64.b64encode(_png_bytes()).decode("ascii")}'
+    assert result.html == f'<p><img src="{expected_src}" alt="Inline image"></p>'
+    assert result.meta["has_images"] is True
+    assert len(result.assets) == 1
+    assert result.assets[0].filename == "image1.png"
+
+
+def test_uses_image_callback_when_requested() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+            xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+            xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <w:body>
+    <w:p>
+      <w:r>
+        <w:drawing>
+          <wp:inline>
+            <wp:docPr id="1" name="Picture 1" descr="Callback image"/>
+            <a:graphic>
+              <a:graphicData>
+                <a:blip r:embed="rIdImage1"/>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+
+    def image_handler(data: bytes, filename: str, content_type: str) -> str:
+        assert data == _png_bytes()
+        assert filename == "image1.png"
+        assert content_type == "image/png"
+        return "/assets/image1.png"
+
+    result = convert_docx(
+        _build_docx(
+            document_xml,
+            extra_files={
+                "word/_rels/document.xml.rels": _image_document_rels_xml().encode("utf-8"),
+                "word/media/image1.png": _png_bytes(),
+            },
+        ),
+        ConvertOptions(image_mode="callback", image_handler=image_handler),
+    )
+
+    assert result.html == '<p><img src="/assets/image1.png" alt="Callback image"></p>'
+    assert result.assets[0].src == "/assets/image1.png"
+
+
+def _build_docx(document_xml: str, extra_files: dict[str, bytes] | None = None) -> bytes:
+    buffer = BytesIO()
+    with ZipFile(buffer, "w") as archive:
+        archive.writestr("[Content_Types].xml", _content_types_xml())
+        archive.writestr("_rels/.rels", _root_rels_xml())
+        archive.writestr("word/document.xml", document_xml)
+        if extra_files:
+            for name, content in extra_files.items():
+                archive.writestr(name, content)
+    return buffer.getvalue()
+
+
+def _content_types_xml() -> str:
+    return """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>
+"""
+
+
+def _root_rels_xml() -> str:
+    return """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>
+"""
+
+
+def _numbering_xml() -> str:
+    return """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:abstractNum w:abstractNumId="0">
+    <w:lvl w:ilvl="0">
+      <w:numFmt w:val="decimal"/>
+    </w:lvl>
+    <w:lvl w:ilvl="1">
+      <w:numFmt w:val="bullet"/>
+    </w:lvl>
+  </w:abstractNum>
+  <w:num w:numId="1">
+    <w:abstractNumId w:val="0"/>
+  </w:num>
+</w:numbering>
+"""
+
+
+def _image_document_rels_xml() -> str:
+    return """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rIdImage1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/>
+</Relationships>
+"""
+
+
+def _png_bytes() -> bytes:
+    return base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WnKXu0AAAAASUVORK5CYII="
+    )
