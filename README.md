@@ -18,24 +18,31 @@ Current focus:
 - modern DOCX math via OMML
 - internal-use workflows
 
+Current OMML state:
+
+- strong support for the major OMML object families used in real Word documents
+- broad property coverage for common equation constructs
+- real-corpus regression coverage under `test_docx`
+- not a claim of full ECMA-376 math-fidelity parity
+
 ## Install
 
 Install directly from GitHub:
 
 ```bash
-pip install git+https://github.com/OWNER/REPO.git
+pip install git+https://github.com/musaaj/docx2html.git
 ```
 
 For repeatable installs, use a tag:
 
 ```bash
-pip install git+https://github.com/OWNER/REPO.git@v0.1.0
+pip install git+https://github.com/musaaj/docx2html.git@v0.1.0
 ```
 
 You can also install a specific commit:
 
 ```bash
-pip install git+https://github.com/OWNER/REPO.git@COMMIT_SHA
+pip install git+https://github.com/musaaj/docx2html.git@COMMIT_SHA
 ```
 
 For local development and tests:
@@ -190,6 +197,32 @@ Display OMML:
 
 Math is emitted as MathLive-compatible HTML with LaTeX stored in `data-latex`.
 
+## OMML Coverage
+
+OMML support is strong for practical DOCX conversion, especially for school/exam-style and general business documents.
+
+Current coverage includes:
+
+- fractions
+- radicals
+- superscripts, subscripts, combined scripts, and pre-scripts
+- accents, bars, delimiters, and group characters
+- functions, limits, and n-ary operators
+- matrices and equation arrays
+- box, border-box, and phantom constructs
+- document-level math defaults from `word/settings.xml`
+- math run and paragraph properties used by common Word-authored equations
+
+Coverage tracking:
+
+- major object-family status: [OMML_SUPPORT.md](/root/docx2html/OMML_SUPPORT.md)
+- property/fidelity debt: [OMML_GAPS.md](/root/docx2html/OMML_GAPS.md)
+
+Practical rating:
+
+- common Word math in real documents: high
+- full spec-level fidelity: incomplete
+
 ## Warnings
 
 Current warnings include:
@@ -197,6 +230,7 @@ Current warnings include:
 - `headers_ignored`
 - `footers_ignored`
 - `hyperlinks_stripped`
+- `unsupported_omml:<tag>`
 
 Example:
 
@@ -205,6 +239,13 @@ result = convert_docx("example.docx")
 
 if "hyperlinks_stripped" in result.warnings:
     print("The source document contained hyperlinks, but only visible text was kept.")
+```
+
+Unsupported OMML warnings are emitted per tag, for example:
+
+```python
+if "unsupported_omml:foo" in result.warnings:
+    print("The source document contains an OMML element that is not mapped yet.")
 ```
 
 ## Non-Goals and Limitations
@@ -250,6 +291,22 @@ Run the test suite with:
 ```bash
 pytest
 ```
+
+Run the corpus regression report for the real documents under `test_docx` with:
+
+```bash
+python scripts/corpus_regression.py --report reports/test_docx_regression.md
+```
+
+This compares each `.docx` with its sibling `.html` body, summarizes warnings, and flags a few low-noise anomalies such as empty paragraphs or unsupported OMML warnings.
+
+Current corpus baseline under `test_docx`:
+
+- `33` `.docx` files scanned
+- `32` valid conversions
+- `1` corrupt source DOCX
+- `32/32` sibling `.html` bodies in sync
+- no remaining unsupported OMML warnings in the current corpus baseline
 
 ## CI
 

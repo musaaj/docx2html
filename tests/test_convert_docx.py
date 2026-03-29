@@ -107,7 +107,29 @@ def test_reports_headers_and_footers_as_ignored() -> None:
     assert result.warnings == ["footers_ignored", "headers_ignored"]
 
 
-def test_strips_empty_paragraphs_but_keeps_empty_list_items() -> None:
+def test_reports_unsupported_omml_nodes() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMath>
+        <m:r><m:t>x</m:t></m:r>
+        <m:foo/>
+        <m:r><m:t>+1</m:t></m:r>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p><math-span data-latex="x+1">x+1</math-span></p>'
+    assert result.warnings == ["unsupported_omml:foo"]
+
+
+def test_strips_empty_paragraphs_and_empty_list_items() -> None:
     document_xml = """\
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
@@ -134,7 +156,7 @@ def test_strips_empty_paragraphs_but_keeps_empty_list_items() -> None:
         )
     )
 
-    assert result.html == "<ol><li></li></ol>"
+    assert result.html == ""
 
 
 def test_converts_inline_omml_fraction_to_math_span() -> None:
@@ -159,6 +181,115 @@ def test_converts_inline_omml_fraction_to_math_span() -> None:
 
     assert result.html == '<p>Result: <math-span data-latex="\\frac{a}{b}">\\frac{a}{b}</math-span></p>'
     assert result.meta["has_math"] is True
+
+
+def test_converts_omml_small_fraction_to_tfrac() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMath>
+        <m:f>
+          <m:fPr><m:smallFrac m:val="1"/></m:fPr>
+          <m:num><m:r><m:t>a</m:t></m:r></m:num>
+          <m:den><m:r><m:t>b</m:t></m:r></m:den>
+        </m:f>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p><math-span data-latex="\\tfrac{a}{b}">\\tfrac{a}{b}</math-span></p>'
+    assert result.warnings == []
+
+
+def test_converts_omml_linear_fraction_type() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMath>
+        <m:f>
+          <m:fPr><m:type m:val="lin"/></m:fPr>
+          <m:num><m:r><m:t>x+1</m:t></m:r></m:num>
+          <m:den><m:r><m:t>y-1</m:t></m:r></m:den>
+        </m:f>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p><math-span data-latex="x+1 / y-1">x+1 / y-1</math-span></p>'
+    assert result.warnings == []
+
+
+def test_converts_omml_nobar_fraction_type() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMath>
+        <m:f>
+          <m:fPr><m:type m:val="noBar"/></m:fPr>
+          <m:num><m:r><m:t>a</m:t></m:r></m:num>
+          <m:den><m:r><m:t>b</m:t></m:r></m:den>
+        </m:f>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p><math-span data-latex="\\genfrac{}{}{0pt}{}{a}{b}">\\genfrac{}{}{0pt}{}{a}{b}</math-span></p>'
+    assert result.warnings == []
+
+
+def test_applies_document_math_settings_to_fractions() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMath>
+        <m:f>
+          <m:num><m:r><m:t>a</m:t></m:r></m:num>
+          <m:den><m:r><m:t>b</m:t></m:r></m:den>
+        </m:f>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    settings_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <m:mathPr>
+    <m:smallFrac m:val="1"/>
+  </m:mathPr>
+</w:settings>
+"""
+    result = convert_docx(
+        _build_docx(
+            document_xml,
+            extra_files={"word/settings.xml": settings_xml.encode("utf-8")},
+        )
+    )
+
+    assert result.html == '<p><math-span data-latex="\\tfrac{a}{b}">\\tfrac{a}{b}</math-span></p>'
+    assert result.warnings == []
 
 
 def test_converts_display_omml_superscript_and_radical_to_math_div() -> None:
@@ -188,6 +319,117 @@ def test_converts_display_omml_superscript_and_radical_to_math_div() -> None:
 
     assert result.html == '<p><math-div data-latex="x^{2}+\\sqrt{y}">x^{2}+\\sqrt{y}</math-div></p>'
     assert result.meta["has_math"] is True
+
+
+def test_converts_omml_radical_with_hidden_degree_as_plain_sqrt() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMath>
+        <m:rad>
+          <m:radPr><m:degHide m:val="1"/></m:radPr>
+          <m:deg><m:r><m:t>3</m:t></m:r></m:deg>
+          <m:e><m:r><m:t>x</m:t></m:r></m:e>
+        </m:rad>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p><math-span data-latex="\\sqrt{x}">\\sqrt{x}</math-span></p>'
+    assert result.warnings == []
+
+
+def test_consumes_omml_paragraph_properties_without_warnings() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMathPara>
+        <m:oMathParaPr>
+          <m:jc m:val="left"/>
+        </m:oMathParaPr>
+        <m:oMath>
+          <m:r><m:t>x</m:t></m:r>
+        </m:oMath>
+      </m:oMathPara>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p><math-div data-latex="x">x</math-div></p>'
+    assert result.warnings == []
+
+
+def test_converts_normal_math_run_text_without_function_normalization() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMath>
+        <m:r>
+          <m:rPr>
+            <m:nor m:val="1"/>
+            <m:sty m:val="p"/>
+            <m:scr m:val="roman"/>
+          </m:rPr>
+          <m:t>sin</m:t>
+        </m:r>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p><math-span data-latex="\\mathrm{sin}">\\mathrm{sin}</math-span></p>'
+    assert result.warnings == []
+
+
+def test_preserves_math_run_style_and_script_properties() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMath>
+        <m:r>
+          <m:rPr>
+            <m:sty m:val="b"/>
+            <m:scr m:val="roman"/>
+          </m:rPr>
+          <m:t>A</m:t>
+        </m:r>
+        <m:r><m:t>+</m:t></m:r>
+        <m:r>
+          <m:rPr>
+            <m:sty m:val="i"/>
+            <m:scr m:val="script"/>
+            <m:lit m:val="1"/>
+          </m:rPr>
+          <m:t>BC</m:t>
+        </m:r>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p><math-span data-latex="\\mathbf{\\mathrm{A}}+\\mathit{\\mathcal{{BC}}}">\\mathbf{\\mathrm{A}}+\\mathit{\\mathcal{{BC}}}</math-span></p>'
+    assert result.warnings == []
 
 
 def test_converts_omml_accent_and_bar() -> None:
@@ -302,6 +544,34 @@ def test_converts_default_parenthesized_delimiter_without_explicit_chars() -> No
     assert result.html == '<p><math-span data-latex="\\left(x-3)(x+3\\right)">\\left(x-3)(x+3\\right)</math-span></p>'
 
 
+def test_converts_nongrowing_omml_delimiter_without_left_right() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMath>
+        <m:d>
+          <m:dPr>
+            <m:begChr m:val="["/>
+            <m:endChr m:val="]"/>
+            <m:grow m:val="0"/>
+            <m:shp m:val="centered"/>
+          </m:dPr>
+          <m:e><m:r><m:t>x+1</m:t></m:r></m:e>
+        </m:d>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p><math-span data-latex="[x+1]">[x+1]</math-span></p>'
+    assert result.warnings == []
+
+
 def test_converts_omml_function_application() -> None:
     document_xml = """\
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -329,7 +599,7 @@ def test_converts_omml_function_application() -> None:
 """
     result = convert_docx(_build_docx(document_xml))
 
-    assert result.html == '<p><math-span data-latex="\\operatorname{sin}\\left(x\\right)">\\operatorname{sin}\\left(x\\right)</math-span></p>'
+    assert result.html == '<p><math-span data-latex="\\sin\\left(x\\right)">\\sin\\left(x\\right)</math-span></p>'
 
 
 def test_splits_text_prefix_from_superscript_base() -> None:
@@ -382,7 +652,34 @@ def test_converts_omml_lower_and_upper_limits() -> None:
 """
     result = convert_docx(_build_docx(document_xml))
 
-    assert result.html == '<p><math-span data-latex="\\underset{x\\to 0}{lim}+\\overset{n\\to \\infty}{max}">\\underset{x\\to 0}{lim}+\\overset{n\\to \\infty}{max}</math-span></p>'
+    assert result.html == '<p><math-span data-latex="\\underset{x\\to 0}{\\lim}+\\overset{n\\to \\infty}{\\max}">\\underset{x\\to 0}{\\lim}+\\overset{n\\to \\infty}{\\max}</math-span></p>'
+
+
+def test_converts_known_function_names_to_canonical_latex_macros() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMath>
+        <m:func>
+          <m:fName><m:r><m:t>cos</m:t></m:r></m:fName>
+          <m:e><m:r><m:t>θ</m:t></m:r></m:e>
+        </m:func>
+        <m:r><m:t>+</m:t></m:r>
+        <m:func>
+          <m:fName><m:r><m:t>g</m:t></m:r></m:fName>
+          <m:e><m:r><m:t>x</m:t></m:r></m:e>
+        </m:func>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p><math-span data-latex="\\cos\\theta+\\operatorname{g}x">\\cos\\theta+\\operatorname{g}x</math-span></p>'
 
 
 def test_converts_omml_nary_with_explicit_limit_placement() -> None:
@@ -410,6 +707,53 @@ def test_converts_omml_nary_with_explicit_limit_placement() -> None:
     result = convert_docx(_build_docx(document_xml))
 
     assert result.html == '<p><math-span data-latex="\\sum\\nolimits_{k=1}^{n}x_k">\\sum\\nolimits_{k=1}^{n}x_k</math-span></p>'
+
+
+def test_applies_document_math_settings_to_nary_and_consumes_ctrlpr() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"
+            xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml">
+  <w:body>
+    <w:p>
+      <m:oMath>
+        <m:nary>
+          <m:naryPr>
+            <m:chr m:val="∑"/>
+            <m:ctrlPr>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+            </m:ctrlPr>
+          </m:naryPr>
+          <m:sub><m:r><m:t>k=1</m:t></m:r></m:sub>
+          <m:sup><m:r><m:t>n</m:t></m:r></m:sup>
+          <m:e><m:r><m:t>x_k</m:t></m:r></m:e>
+        </m:nary>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    settings_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <m:mathPr>
+    <m:naryLim m:val="undOvr"/>
+  </m:mathPr>
+</w:settings>
+"""
+    result = convert_docx(
+        _build_docx(
+            document_xml,
+            extra_files={"word/settings.xml": settings_xml.encode("utf-8")},
+        )
+    )
+
+    assert result.html == '<p><math-span data-latex="\\sum\\limits_{k=1}^{n}x_k">\\sum\\limits_{k=1}^{n}x_k</math-span></p>'
+    assert result.warnings == []
 
 
 def test_normalizes_common_unicode_math_symbols() -> None:
@@ -488,6 +832,76 @@ def test_converts_omml_equation_array() -> None:
     assert result.html == '<p><math-span data-latex="\\begin{aligned}x&amp;=&amp;1 \\\\ y&amp;=&amp;2\\end{aligned}">\\begin{aligned}x&amp;=&amp;1 \\\\ y&amp;=&amp;2\\end{aligned}</math-span></p>'
 
 
+def test_converts_omml_matrix_properties_to_aligned_array() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMath>
+        <m:m>
+          <m:mPr>
+            <m:baseJc m:val="center"/>
+            <m:rSp m:val="40"/>
+            <m:mcs>
+              <m:mc>
+                <m:mcPr><m:mcJc m:val="left"/></m:mcPr>
+              </m:mc>
+              <m:mc>
+                <m:count m:val="1"/>
+                <m:mcPr><m:mcJc m:val="right"/></m:mcPr>
+              </m:mc>
+            </m:mcs>
+          </m:mPr>
+          <m:mr>
+            <m:e><m:r><m:t>a</m:t></m:r></m:e>
+            <m:e><m:r><m:t>b</m:t></m:r></m:e>
+          </m:mr>
+          <m:mr>
+            <m:e><m:r><m:t>c</m:t></m:r></m:e>
+            <m:e><m:r><m:t>d</m:t></m:r></m:e>
+          </m:mr>
+        </m:m>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p><math-span data-latex="\\begin{array}{lr}a &amp; b \\\\[2pt] c &amp; d\\end{array}">\\begin{array}{lr}a &amp; b \\\\[2pt] c &amp; d\\end{array}</math-span></p>'
+    assert result.warnings == []
+
+
+def test_converts_omml_equation_array_properties_without_warnings() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMath>
+        <m:eqArr>
+          <m:eqArrPr>
+            <m:baseJc m:val="center"/>
+            <m:rSp m:val="120"/>
+            <m:rSpRule m:val="exact"/>
+          </m:eqArrPr>
+          <m:e><m:r><m:t>x&amp;=&amp;1</m:t></m:r></m:e>
+          <m:e><m:r><m:t>y&amp;=&amp;2</m:t></m:r></m:e>
+        </m:eqArr>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p><math-span data-latex="\\begin{aligned}x&amp;=&amp;1 \\\\[6pt] y&amp;=&amp;2\\end{aligned}">\\begin{aligned}x&amp;=&amp;1 \\\\[6pt] y&amp;=&amp;2\\end{aligned}</math-span></p>'
+    assert result.warnings == []
+
+
 def test_converts_omml_box_and_border_box() -> None:
     document_xml = """\
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -513,6 +927,42 @@ def test_converts_omml_box_and_border_box() -> None:
     assert result.html == '<p><math-span data-latex="x+1+\\boxed{y}">x+1+\\boxed{y}</math-span></p>'
 
 
+def test_consumes_omml_box_and_border_box_properties_without_warnings() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMath>
+        <m:box>
+          <m:boxPr>
+            <m:aln m:val="center"/>
+            <m:opEmu m:val="1"/>
+            <m:diff m:val="1"/>
+            <m:brk m:val="1"/>
+          </m:boxPr>
+          <m:e><m:r><m:t>x</m:t></m:r></m:e>
+        </m:box>
+        <m:r><m:t>+</m:t></m:r>
+        <m:borderBox>
+          <m:borderBoxPr>
+            <m:hideTop m:val="1"/>
+            <m:hideBot m:val="1"/>
+          </m:borderBoxPr>
+          <m:e><m:r><m:t>y</m:t></m:r></m:e>
+        </m:borderBox>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p><math-span data-latex="x+y">x+y</math-span></p>'
+    assert result.warnings == []
+
+
 def test_converts_omml_phantom() -> None:
     document_xml = """\
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -533,6 +983,37 @@ def test_converts_omml_phantom() -> None:
     result = convert_docx(_build_docx(document_xml))
 
     assert result.html == '<p><math-span data-latex="a+\\phantom{b}">a+\\phantom{b}</math-span></p>'
+
+
+def test_converts_omml_phantom_properties() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMath>
+        <m:phant>
+          <m:phantPr><m:show m:val="1"/></m:phantPr>
+          <m:e><m:r><m:t>x</m:t></m:r></m:e>
+        </m:phant>
+        <m:r><m:t>+</m:t></m:r>
+        <m:phant>
+          <m:phantPr>
+            <m:zeroWid m:val="1"/>
+            <m:zeroAsc m:val="1"/>
+          </m:phantPr>
+          <m:e><m:r><m:t>y</m:t></m:r></m:e>
+        </m:phant>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p><math-span data-latex="x+\\vphantom{y}">x+\\vphantom{y}</math-span></p>'
+    assert result.warnings == []
 
 
 def test_converts_omml_pre_sub_superscript() -> None:
@@ -556,6 +1037,150 @@ def test_converts_omml_pre_sub_superscript() -> None:
     result = convert_docx(_build_docx(document_xml))
 
     assert result.html == '<p><math-span data-latex="{}_{i}^{j}T">{}_{i}^{j}T</math-span></p>'
+
+
+def test_consumes_omml_script_properties_without_warnings() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMath>
+        <m:sSup>
+          <m:sSupPr>
+            <m:alnScr m:val="1"/>
+            <m:ctrlPr><w:rPr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/></m:ctrlPr>
+          </m:sSupPr>
+          <m:e><m:r><m:t>x</m:t></m:r></m:e>
+          <m:sup><m:r><m:t>2</m:t></m:r></m:sup>
+        </m:sSup>
+        <m:r><m:t>+</m:t></m:r>
+        <m:sSubSup>
+          <m:sSubSupPr><m:alnScr m:val="1"/></m:sSubSupPr>
+          <m:e><m:r><m:t>a</m:t></m:r></m:e>
+          <m:sub><m:r><m:t>i</m:t></m:r></m:sub>
+          <m:sup><m:r><m:t>j</m:t></m:r></m:sup>
+        </m:sSubSup>
+        <m:r><m:t>+</m:t></m:r>
+        <m:sPre>
+          <m:sPrePr><m:alnScr m:val="1"/></m:sPrePr>
+          <m:sub><m:r><m:t>m</m:t></m:r></m:sub>
+          <m:sup><m:r><m:t>n</m:t></m:r></m:sup>
+          <m:e><m:r><m:t>T</m:t></m:r></m:e>
+        </m:sPre>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p><math-span data-latex="x^{2}+a_{i}^{j}+{}_{m}^{n}T">x^{2}+a_{i}^{j}+{}_{m}^{n}T</math-span></p>'
+    assert result.warnings == []
+
+
+def test_consumes_omml_property_subtrees_without_warnings() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMath>
+        <m:acc>
+          <m:accPr>
+            <m:chr m:val="^"/>
+            <m:ctrlPr><w:rPr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/></m:ctrlPr>
+          </m:accPr>
+          <m:e><m:r><m:t>x</m:t></m:r></m:e>
+        </m:acc>
+        <m:r><m:t>+</m:t></m:r>
+        <m:bar>
+          <m:barPr>
+            <m:pos m:val="bot"/>
+            <m:ctrlPr><w:rPr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/></m:ctrlPr>
+          </m:barPr>
+          <m:e><m:r><m:t>y</m:t></m:r></m:e>
+        </m:bar>
+        <m:r><m:t>+</m:t></m:r>
+        <m:d>
+          <m:dPr>
+            <m:begChr m:val="["/>
+            <m:endChr m:val="]"/>
+            <m:sepChr m:val="|"/>
+            <m:grow m:val="0"/>
+            <m:shp m:val="centered"/>
+            <m:ctrlPr><w:rPr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/></m:ctrlPr>
+          </m:dPr>
+          <m:e><m:r><m:t>a</m:t></m:r></m:e>
+          <m:e><m:r><m:t>b</m:t></m:r></m:e>
+        </m:d>
+        <m:r><m:t>+</m:t></m:r>
+        <m:groupChr>
+          <m:groupChrPr>
+            <m:pos m:val="bot"/>
+            <m:chr m:val="⏟"/>
+            <m:ctrlPr><w:rPr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/></m:ctrlPr>
+          </m:groupChrPr>
+          <m:e><m:r><m:t>z</m:t></m:r></m:e>
+        </m:groupChr>
+        <m:r><m:t>+</m:t></m:r>
+        <m:nary>
+          <m:naryPr>
+            <m:chr m:val="∑"/>
+            <m:limLoc m:val="subSup"/>
+            <m:grow m:val="1"/>
+            <m:ctrlPr><w:rPr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/></m:ctrlPr>
+          </m:naryPr>
+          <m:sub><m:r><m:t>k=1</m:t></m:r></m:sub>
+          <m:sup><m:r><m:t>n</m:t></m:r></m:sup>
+          <m:e><m:r><m:t>x_k</m:t></m:r></m:e>
+        </m:nary>
+        <m:r><m:t>+</m:t></m:r>
+        <m:rad>
+          <m:radPr>
+            <m:degHide m:val="1"/>
+            <m:ctrlPr><w:rPr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/></m:ctrlPr>
+          </m:radPr>
+          <m:deg><m:r><m:t>3</m:t></m:r></m:deg>
+          <m:e><m:r><m:t>w</m:t></m:r></m:e>
+        </m:rad>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p><math-span data-latex="\\hat{x}+\\underline{y}+[a|b]+\\underbrace{z}+\\sum\\nolimits_{k=1}^{n}x_k+\\sqrt{w}">\\hat{x}+\\underline{y}+[a|b]+\\underbrace{z}+\\sum\\nolimits_{k=1}^{n}x_k+\\sqrt{w}</math-span></p>'
+    assert result.warnings == []
+
+
+def test_consumes_ctrlpr_inside_math_containers_without_warnings() -> None:
+    document_xml = """\
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <m:oMath>
+        <m:func>
+          <m:fName>
+            <m:ctrlPr><w:rPr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/></m:ctrlPr>
+            <m:r><m:t>sin</m:t></m:r>
+          </m:fName>
+          <m:e><m:r><m:t>x</m:t></m:r></m:e>
+        </m:func>
+      </m:oMath>
+    </w:p>
+  </w:body>
+</w:document>
+"""
+    result = convert_docx(_build_docx(document_xml))
+
+    assert result.html == '<p><math-span data-latex="\\sinx">\\sinx</math-span></p>'
+    assert result.warnings == []
 
 
 def test_converts_basic_table() -> None:

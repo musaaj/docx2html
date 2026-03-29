@@ -60,7 +60,7 @@ PNG_DATA_URL = (
         ),
         (
             "functions_limits_nary.docx",
-            '<p><math-span data-latex="\\operatorname{sin}\\left(x\\right)+\\underset{x\\to 0}{lim}+\\sum\\nolimits_{k=1}^{n}x_k">\\operatorname{sin}\\left(x\\right)+\\underset{x\\to 0}{lim}+\\sum\\nolimits_{k=1}^{n}x_k</math-span></p>',
+            '<p><math-span data-latex="\\sin\\left(x\\right)+\\underset{x\\to 0}{\\lim}+\\sum\\nolimits_{k=1}^{n}x_k">\\sin\\left(x\\right)+\\underset{x\\to 0}{\\lim}+\\sum\\nolimits_{k=1}^{n}x_k</math-span></p>',
             [],
             True,
         ),

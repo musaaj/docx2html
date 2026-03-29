@@ -1,8 +1,11 @@
 # OMML Support Matrix
 
-This file tracks OMML coverage against the math elements defined in the OOXML math vocabulary.
+This file tracks major OMML object-family coverage against the math elements defined in the OOXML math vocabulary.
 
-The project goal is full OMML support. Until that is complete, all new math work should update this file.
+It is intentionally high-level.
+
+- Use this file for major object-family status.
+- Use `OMML_GAPS.md` for property coverage, fidelity debt, and real-world caveats.
 
 ## Status Legend
 
@@ -49,9 +52,11 @@ The project goal is full OMML support. Until that is complete, all new math work
 
 ## Notes
 
-- The complete OMML math surface is larger than the currently implemented subset.
-- The parser should remain spec-driven and table-driven where possible.
+- Major OMML object families in the current target scope are implemented.
+- The complete OMML math surface is larger than the currently implemented fidelity envelope.
+- The parser should remain spec-driven where possible.
 - Unsupported constructs should emit warnings and should not silently disappear.
+- “done” in this file does not mean perfect Word-fidelity parity for every property variant.
 
 ## Current Implemented Subset
 
@@ -79,15 +84,21 @@ The current codebase handles:
 - phantom content
 - pre-sub/superscripts
 
-## Next Recommended Families
+## Current Assessment
 
-The currently tracked OMML element families in this file are implemented.
+Practical status:
+
+- common Word math in real documents: strong
+- broad OMML object-family support: high
+- full spec/property fidelity: still incomplete
+- current `test_docx` regression baseline: no unsupported OMML warnings across valid source documents
 
 Next work should focus on:
 
 1. fidelity gaps in existing mappings
-2. OMML property coverage for already supported elements
+2. deeper property handling for already-supported objects
 3. fixture expansion with real-world Word documents
+4. corpus-driven regression fixes
 
 Detailed property/fidelity debt is tracked in [OMML_GAPS.md](/root/docx2html/OMML_GAPS.md).
 

@@ -14,6 +14,7 @@ class DocxArchive:
     file_names: set[str]
     document_tree: etree._Element
     numbering_tree: etree._Element | None
+    settings_tree: etree._Element | None
     document_relationships_tree: etree._Element | None
     media_files: dict[str, bytes]
 
@@ -41,6 +42,7 @@ def _read_docx_from_bytes(data: bytes) -> DocxArchive:
             raise InvalidDocxError("DOCX archive is missing word/document.xml")
         document_bytes = archive.read("word/document.xml")
         numbering_bytes = archive.read("word/numbering.xml") if "word/numbering.xml" in file_names else None
+        settings_bytes = archive.read("word/settings.xml") if "word/settings.xml" in file_names else None
         document_relationships_bytes = archive.read("word/_rels/document.xml.rels") if "word/_rels/document.xml.rels" in file_names else None
         media_files = {
             name: archive.read(name)
@@ -51,6 +53,7 @@ def _read_docx_from_bytes(data: bytes) -> DocxArchive:
     parser = etree.XMLParser(resolve_entities=False, no_network=True)
     document_tree = etree.fromstring(document_bytes, parser=parser)
     numbering_tree = etree.fromstring(numbering_bytes, parser=parser) if numbering_bytes is not None else None
+    settings_tree = etree.fromstring(settings_bytes, parser=parser) if settings_bytes is not None else None
     document_relationships_tree = (
         etree.fromstring(document_relationships_bytes, parser=parser)
         if document_relationships_bytes is not None
@@ -60,6 +63,7 @@ def _read_docx_from_bytes(data: bytes) -> DocxArchive:
         file_names=file_names,
         document_tree=document_tree,
         numbering_tree=numbering_tree,
+        settings_tree=settings_tree,
         document_relationships_tree=document_relationships_tree,
         media_files=media_files,
     )

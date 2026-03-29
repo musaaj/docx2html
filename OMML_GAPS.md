@@ -59,19 +59,19 @@ These are implemented in:
 
 ## High-Priority Gaps
 
-### 1. Unknown OMML nodes do not consistently warn
+### 1. Unknown OMML nodes should warn consistently
 
 Current behavior:
 
-- unsupported OMML elements in `math_omml.py` fall through to `None`
-- that risks silent loss of math structure
+- unsupported OMML elements now emit `unsupported_omml:<tag>`
+- that closes the silent-drop gap for unknown OMML nodes encountered during math parsing
 
 Desired behavior:
 
-- emit a warning with the unsupported OMML tag name
-- degrade safely without broken HTML
+- keep warning behavior stable as new property/object branches are added
+- extend warning coverage where supported objects still ignore meaningful sub-properties
 
-Priority: `high`
+Priority: `done`
 
 ### 2. Property coverage is partial
 
@@ -90,6 +90,12 @@ Desired behavior:
 
 - parse and preserve meaningful OMML properties, not just the main object containers
 
+Current progress:
+
+- `accPr`, `barPr`, `dPr`, `groupChrPr`, `naryPr`, and `radPr` are now parsed explicitly rather than sampled by one-off lookups
+- selected `ctrlPr` nodes inside those property containers are consumed without warnings
+- output is still conservative: only properties with defensible HTML/LaTeX mappings affect rendering
+
 Priority: `high`
 
 ### 3. Matrix and equation-array properties are mostly ignored
@@ -106,7 +112,24 @@ Current risk:
 - matrix content survives
 - layout/alignment intent may not
 
-Priority: `high`
+Current progress:
+
+- basic `mPr` parsing is implemented for:
+  - `baseJc`
+  - `rSp`
+  - `rSpRule`
+  - `cGp`
+  - `cGpRule`
+  - `plcHide`
+  - `mcs` / `mc` / `mcPr` / `count`
+- basic `eqArrPr` parsing is implemented for:
+  - `baseJc`
+  - `rSp`
+  - `rSpRule`
+- matrix column alignment now renders through LaTeX `array` column specs
+- matrix/equation-array row spacing now renders as LaTeX row spacing
+
+Priority: `medium`
 
 ## Medium-Priority Gaps
 
@@ -123,6 +146,27 @@ Current risk:
 - the container survives
 - visibility/border/strike/hide semantics may not
 
+Current progress:
+
+- basic `boxPr` parsing is implemented for:
+  - `aln`
+  - `opEmu`
+  - `diff`
+  - `brk`
+- basic `borderBoxPr` parsing is implemented for:
+  - border hide flags
+  - strike flags
+- basic `phantPr` parsing is implemented for:
+  - `show`
+  - `zeroAsc`
+  - `zeroDesc`
+  - `zeroWid`
+- rendering uses conservative mappings:
+  - plain border boxes still render as `\\boxed{...}`
+  - hidden/struck border boxes fall back to the inner expression
+  - `show` phantoms render visibly
+  - zero-width phantoms render as `\\vphantom{...}`
+
 Priority: `medium`
 
 ### Math paragraph and run properties
@@ -138,6 +182,28 @@ Current risk:
 - display structure survives
 - style/layout nuance is dropped
 
+Current progress:
+
+- basic `oMathParaPr` parsing is implemented for:
+  - `jc`
+- basic `rPr` parsing is implemented for:
+  - `nor`
+  - `sty`
+  - `scr`
+  - `lit`
+  - selected run-property nodes are consumed without warnings
+- normal math runs now avoid function/operator post-normalization and render as explicit normal text
+- styled/scripted math runs now preserve common OMML run styling through LaTeX wrappers
+- basic document-level `mathPr` parsing is implemented for:
+  - `defJc`
+  - `smallFrac`
+  - `intLim`
+  - `naryLim`
+- selected `mathPr` defaults now affect:
+  - fraction rendering
+  - n-ary/integral limit placement
+- selected `ctrlPr` nodes are consumed in property loops where they would otherwise warn
+
 Priority: `medium`
 
 ### Function/operator normalization fidelity
@@ -149,6 +215,16 @@ Known risks:
 - plain-language text can still remain inside math
 - some operator/function forms are readable but not canonical
 - Word-specific authoring patterns may normalize imperfectly
+
+Current progress:
+
+- common function/operator names now normalize directly to canonical LaTeX macros for:
+  - `sin`, `cos`, `tan`
+  - `cot`, `sec`, `csc`
+  - `log`, `ln`
+  - `lim`, `max`, `min`, `sup`, `inf`
+  - `det`, `dim`, `gcd`, `hom`, `ker`, `Pr`
+- unknown function names still fall back to `\\operatorname{...}`
 
 Priority: `medium`
 
@@ -169,28 +245,33 @@ Priority: `low`
 
 ### Containers and General Properties
 
-- [ ] `mathPr`
-- [ ] `oMathParaPr`
-- [ ] `rPr`
-- [ ] `ctrlPr`
+- [x] basic `mathPr`
+- [x] basic `oMathParaPr`
+- [x] basic `rPr`
+- [x] selected `ctrlPr`
+- [ ] fuller `mathPr` fidelity
+- [ ] fuller `oMathParaPr` fidelity
+- [ ] fuller `rPr` fidelity
+- [ ] fuller `ctrlPr` fidelity
 
 ### Fractions
 
-- [ ] `fPr`
-- [ ] `type`
-- [ ] `smallFrac`
+- [x] basic `fPr`
+- [x] basic `type`
+- [x] basic `smallFrac`
+- [ ] fuller fraction layout fidelity
 
 ### Delimiters and Grouping
 
 - [x] basic `dPr` begin/end/separator handling
-- [ ] `grow`
-- [ ] `shp`
-- [ ] full delimiter property fidelity
+- [x] basic `grow`
+- [x] basic `shp` consumption
+- [ ] fuller delimiter property fidelity
 
 ### Radicals
 
 - [x] radical degree support
-- [ ] `degHide`
+- [x] basic `degHide`
 - [ ] fuller `radPr` handling
 
 ### N-ary Operators and Limits
@@ -204,18 +285,21 @@ Priority: `low`
 
 - [x] matrix rows/cells
 - [x] equation array rows
-- [ ] `mPr`
-- [ ] `mcPr`
-- [ ] alignment and spacing properties
-- [ ] `eqArrPr`
+- [x] basic `mPr`
+- [x] basic `mcPr`
+- [x] basic alignment and spacing properties
+- [x] basic `eqArrPr`
+- [ ] fuller `mPr` fidelity
+- [ ] fuller `mcPr` fidelity
+- [ ] fuller `eqArrPr` fidelity
 
 ### Box / Border / Phantom
 
 - [x] basic object support
-- [ ] `borderBoxPr`
-- [ ] `boxPr`
-- [ ] `phantPr`
-- [ ] strike/hide/transparency semantics
+- [x] basic `borderBoxPr`
+- [x] basic `boxPr`
+- [x] basic `phantPr`
+- [ ] fuller strike/hide/transparency fidelity
 
 ### Scripts
 
@@ -223,10 +307,11 @@ Priority: `low`
 - [x] `sSub`
 - [x] `sSubSup`
 - [x] `sPre`
-- [ ] `sSupPr`
-- [ ] `sSubPr`
-- [ ] `sSubSupPr`
-- [ ] `sPrePr`
+- [x] basic `sSupPr`
+- [x] basic `sSubPr`
+- [x] basic `sSubSupPr`
+- [x] basic `sPrePr`
+- [ ] fuller script property fidelity
 
 ## Real-World Regression Risks
 
@@ -240,9 +325,8 @@ These have already shown up in real documents:
 
 ## Recommended Next Steps
 
-1. Add warning emission for unsupported OMML nodes.
-2. Add a test bucket specifically for unsupported-node behavior.
-3. Audit property subtrees for:
+1. Add a test bucket specifically for unsupported-node behavior.
+2. Audit property subtrees for:
    - `fPr`
    - `mPr`
    - `mcPr`
@@ -250,16 +334,15 @@ These have already shown up in real documents:
    - `borderBoxPr`
    - `boxPr`
    - `phantPr`
-4. Expand real DOCX fixtures with property-heavy equations from Word.
-5. Keep `OMML_SUPPORT.md` for object-family status and use this file for fidelity debt.
+3. Expand real DOCX fixtures with property-heavy equations from Word.
+4. Keep `OMML_SUPPORT.md` for object-family status and use this file for fidelity debt.
 
 ## Priority Queue
 
 ### Next
 
-- unknown-node warnings
-- matrix property coverage
-- fraction property coverage
+- function/operator normalization fidelity
+- fuller delimiter/radical fidelity
 
 ### After That
 

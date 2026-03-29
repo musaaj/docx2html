@@ -33,7 +33,7 @@ Out of scope in v1:
 
 ## Math Contract
 
-Math is a first-class feature and the project target is full OMML support over time.
+Math is a first-class feature and the project target is strong practical OMML coverage with fidelity improving over time.
 
 Target output is MathLive-compatible HTML:
 
@@ -57,6 +57,8 @@ Do not make MathLive DOM the internal representation. The internal pipeline shou
 Full coverage should be tracked in `OMML_SUPPORT.md`.
 
 Property-level and fidelity-level OMML debt should be tracked in `OMML_GAPS.md`.
+
+Do not overstate OMML support as “full spec complete” unless the remaining fidelity debt in `OMML_GAPS.md` is actually closed.
 
 ## Parsing Rules
 
@@ -145,6 +147,12 @@ Minimum fixture coverage:
 
 Prefer golden HTML assertions for end-to-end conversion tests.
 
+Also use the real-document corpus under `test_docx` and the regression script:
+
+```bash
+python scripts/corpus_regression.py --report reports/test_docx_regression.md
+```
+
 ## Warnings
 
 Expose warnings rather than silently dropping behavior.
@@ -154,8 +162,7 @@ Expected warning identifiers include:
 - `headers_ignored`
 - `footers_ignored`
 - `hyperlinks_stripped`
-- `legacy_equation_unsupported`
-- `unsupported_omml_construct`
+- `unsupported_omml:<tag>`
 
 ## Implementation Priorities
 

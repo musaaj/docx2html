@@ -7,6 +7,7 @@ from lxml import etree
 from ..ir.blocks import Heading, ListBlock, ListItem, Paragraph, Table, TableCell, TableRow
 from ..ir.document import Document
 from ..ir.inlines import Bold, Image, Inline, Italic, LineBreak, MathDisplay, MathInline, Tab, Text, Underline
+from ..math_settings import MathSettings
 from ..media import ImageResolver
 from ..numbering import NumberingDefinitions
 from .math_omml import parse_oMath, parse_oMathPara
@@ -26,6 +27,7 @@ def parse_document(
     warnings: set[str],
     numbering: NumberingDefinitions | None = None,
     image_resolver: ImageResolver | None = None,
+    math_settings: MathSettings | None = None,
 ) -> Document:
     body = root.find("w:body", namespaces=NS)
     document = Document()
@@ -33,7 +35,13 @@ def parse_document(
         return document
 
     document.blocks.extend(
-        _parse_block_children(body, warnings, numbering or NumberingDefinitions(), image_resolver)
+        _parse_block_children(
+            body,
+            warnings,
+            numbering or NumberingDefinitions(),
+            image_resolver,
+            math_settings or MathSettings(),
+        )
     )
 
     return document
@@ -44,15 +52,16 @@ def _parse_block_children(
     warnings: set[str],
     numbering: NumberingDefinitions,
     image_resolver: ImageResolver | None,
+    math_settings: MathSettings,
 ) -> list[Paragraph | Heading | Table | ListBlock]:
     blocks: list[Paragraph | Heading | Table] = []
     for child in parent:
         if child.tag == _qname("w", "p"):
-            block = _parse_paragraph(child, warnings, numbering, image_resolver)
+            block = _parse_paragraph(child, warnings, numbering, image_resolver, math_settings)
             if block is not None:
                 blocks.append(block)
         elif child.tag == _qname("w", "tbl"):
-            blocks.append(_parse_table(child, warnings, numbering, image_resolver))
+            blocks.append(_parse_table(child, warnings, numbering, image_resolver, math_settings))
     return _normalize_adjacent_lists(_coalesce_lists(blocks))
 
 
@@ -61,10 +70,11 @@ def _parse_paragraph(
     warnings: set[str],
     numbering: NumberingDefinitions,
     image_resolver: ImageResolver | None,
+    math_settings: MathSettings,
 ) -> Paragraph | Heading | None:
     paragraph_style = _paragraph_style(node)
     list_level, list_kind, list_style = _paragraph_list_info(node, numbering)
-    inlines = list(_parse_paragraph_children(node, warnings, image_resolver))
+    inlines = list(_parse_paragraph_children(node, warnings, image_resolver, math_settings))
 
     if not _has_visible_inline_content(inlines):
         if list_level is not None and list_kind is not None:
@@ -94,11 +104,12 @@ def _parse_table(
     warnings: set[str],
     numbering: NumberingDefinitions,
     image_resolver: ImageResolver | None,
+    math_settings: MathSettings,
 ) -> Table:
     rows: list[TableRow] = []
     for child in node:
         if child.tag == _qname("w", "tr"):
-            rows.append(_parse_table_row(child, warnings, numbering, image_resolver))
+            rows.append(_parse_table_row(child, warnings, numbering, image_resolver, math_settings))
     return Table(rows=rows)
 
 
@@ -107,11 +118,12 @@ def _parse_table_row(
     warnings: set[str],
     numbering: NumberingDefinitions,
     image_resolver: ImageResolver | None,
+    math_settings: MathSettings,
 ) -> TableRow:
     cells: list[TableCell] = []
     for child in node:
         if child.tag == _qname("w", "tc"):
-            cells.append(_parse_table_cell(child, warnings, numbering, image_resolver))
+            cells.append(_parse_table_cell(child, warnings, numbering, image_resolver, math_settings))
     return TableRow(cells=cells)
 
 
@@ -120,11 +132,12 @@ def _parse_table_cell(
     warnings: set[str],
     numbering: NumberingDefinitions,
     image_resolver: ImageResolver | None,
+    math_settings: MathSettings,
 ) -> TableCell:
     properties = node.find("w:tcPr", namespaces=NS)
     grid_span = _grid_span(properties)
     v_merge = _vertical_merge(properties)
-    blocks = _parse_block_children(node, warnings, numbering, image_resolver)
+    blocks = _parse_block_children(node, warnings, numbering, image_resolver, math_settings)
     return TableCell(blocks=blocks, grid_span=grid_span, v_merge=v_merge)
 
 
@@ -132,6 +145,7 @@ def _parse_paragraph_children(
     node: etree._Element,
     warnings: set[str],
     image_resolver: ImageResolver | None,
+    math_settings: MathSettings,
 ) -> Iterable[Inline]:
     for child in node:
         if child.tag == _qname("w", "r"):
@@ -141,9 +155,9 @@ def _parse_paragraph_children(
             for run in child.findall("w:r", namespaces=NS):
                 yield from _parse_run(run, image_resolver)
         elif child.tag == _qname("m", "oMath"):
-            yield MathInline(node=parse_oMath(child))
+            yield MathInline(node=parse_oMath(child, warnings, math_settings))
         elif child.tag == _qname("m", "oMathPara"):
-            yield MathDisplay(node=parse_oMathPara(child))
+            yield MathDisplay(node=parse_oMathPara(child, warnings, math_settings))
 
 
 def _parse_run(node: etree._Element, image_resolver: ImageResolver | None) -> Iterable[Inline]:
@@ -323,7 +337,9 @@ def _normalize_adjacent_lists(
     for block in blocks:
         if isinstance(block, ListBlock):
             _normalize_list_block(block)
-            _drop_leading_empty_list_items(block)
+            _drop_empty_list_items(block)
+            if not block.items:
+                continue
 
             if _attach_exam_choice_list(normalized, block):
                 continue
@@ -341,9 +357,8 @@ def _normalize_list_block(block: ListBlock) -> None:
         item.blocks = _normalize_adjacent_lists(item.blocks)
 
 
-def _drop_leading_empty_list_items(block: ListBlock) -> None:
-    while len(block.items) > 1 and not _list_item_has_visible_content(block.items[0]):
-        block.items.pop(0)
+def _drop_empty_list_items(block: ListBlock) -> None:
+    block.items = [item for item in block.items if _list_item_has_visible_content(item)]
 
 
 def _list_item_has_visible_content(item: ListItem) -> bool:
