@@ -20,8 +20,22 @@ Current focus:
 
 ## Install
 
+Install directly from GitHub:
+
 ```bash
-pip install docx2html
+pip install git+https://github.com/OWNER/REPO.git
+```
+
+For repeatable installs, use a tag:
+
+```bash
+pip install git+https://github.com/OWNER/REPO.git@v0.1.0
+```
+
+You can also install a specific commit:
+
+```bash
+pip install git+https://github.com/OWNER/REPO.git@COMMIT_SHA
 ```
 
 For local development and tests:
@@ -236,6 +250,13 @@ Run the test suite with:
 ```bash
 pytest
 ```
+
+## CI
+
+This repository includes GitHub Actions CI for:
+
+- tests on Python 3.11, 3.12, and 3.13
+- package build verification
 
 ## Project Scope
 
